@@ -1,0 +1,118 @@
+# MultiBank Insight - Personal Finance Management Application
+
+## Overview
+
+MultiBank Insight is a comprehensive personal finance management application designed specifically for Indian banking and financial management. The application allows users to manage multiple bank accounts, track spending, set budgets, monitor bills, and gain insights into their financial habits through an intuitive web interface.
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Full-Stack Architecture
+The application follows a monorepo structure with a clear separation between client and server code:
+
+- **Frontend**: React-based SPA using Vite as the build tool
+- **Backend**: Express.js server with TypeScript
+- **Database**: PostgreSQL with Drizzle ORM
+- **Authentication**: Replit OpenID Connect (OIDC) integration
+- **UI Framework**: Shadcn/ui components with Tailwind CSS
+
+### Directory Structure
+```
+├── client/          # React frontend application
+├── server/          # Express.js backend
+├── shared/          # Shared schemas and types
+├── migrations/      # Database migration files
+└── dist/           # Production build output
+```
+
+## Key Components
+
+### Frontend Architecture
+- **Framework**: React 18 with TypeScript
+- **Routing**: Wouter for client-side routing
+- **State Management**: TanStack Query for server state management
+- **UI Components**: Shadcn/ui component library built on Radix UI primitives
+- **Styling**: Tailwind CSS with dark theme support
+- **Form Handling**: React Hook Form with Zod validation
+
+### Backend Architecture
+- **Server**: Express.js with TypeScript
+- **Database ORM**: Drizzle with PostgreSQL dialect
+- **Authentication**: Passport.js with OpenID Connect strategy
+- **Session Management**: Express sessions with PostgreSQL store
+- **Database Provider**: Neon serverless PostgreSQL
+
+### Database Schema
+The application uses a comprehensive schema supporting:
+- **Users**: Profile information, authentication data
+- **Bank Accounts**: Multi-bank account management with primary account designation
+- **Transactions**: Financial transaction tracking with categorization
+- **Spending Limits**: Monthly budget management with alert thresholds
+- **Bills**: Recurring bill tracking and reminders
+- **Alerts**: User notification system for various financial events
+- **Sessions**: Secure session storage
+
+## Data Flow
+
+### Authentication Flow
+1. User initiates login through Replit OIDC
+2. Server validates authentication with Replit's identity provider
+3. User session is created and stored in PostgreSQL
+4. Client receives authentication status and user profile
+
+### Transaction Processing
+1. User adds bank account with initial balance
+2. Transactions are manually entered or imported
+3. Spending is automatically categorized and tracked against monthly limits
+4. Alerts are generated based on spending thresholds
+5. Dashboard provides real-time financial overview
+
+### State Management
+- Server state managed through TanStack Query with automatic caching
+- Client state minimal due to server-driven approach
+- Real-time updates through query invalidation
+- Optimistic updates for better user experience
+
+## External Dependencies
+
+### Core Dependencies
+- **Database**: Neon PostgreSQL serverless database
+- **Authentication**: Replit OIDC for user authentication
+- **WebSocket**: For Neon serverless database connections
+- **Charts**: Recharts for data visualization
+
+### UI Dependencies
+- **Component Library**: Extensive Radix UI primitives
+- **Icons**: Lucide React icon library
+- **Styling**: Tailwind CSS with custom design tokens
+- **Forms**: React Hook Form with Zod schema validation
+
+### Development Tools
+- **Build Tool**: Vite with React plugin
+- **Database Toolkit**: Drizzle Kit for migrations
+- **TypeScript**: Full type safety across the stack
+- **Development**: Hot reload and error overlay support
+
+## Deployment Strategy
+
+### Build Process
+1. **Frontend Build**: Vite builds React application to `dist/public`
+2. **Backend Build**: esbuild bundles Express server to `dist/index.js`
+3. **Database Setup**: Drizzle migrations ensure schema consistency
+
+### Environment Configuration
+- **Development**: Local development with Vite dev server
+- **Production**: Express serves static files and API endpoints
+- **Database**: Environment-specific DATABASE_URL configuration
+- **Sessions**: Secure session secret management
+
+### Hosting Considerations
+- Designed for Replit deployment with integrated authentication
+- Database migrations handled through Drizzle Kit
+- Static asset serving through Express in production
+- WebSocket support for serverless database connections
+
+The architecture prioritizes developer experience with hot reload, type safety, and modern tooling while maintaining production-ready performance and security standards. The application is specifically optimized for Indian financial services with appropriate currency formatting, bank integration patterns, and regulatory considerations.

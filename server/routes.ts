@@ -1,0 +1,268 @@
+import type { Express } from "express";
+import { createServer, type Server } from "http";
+import { storage } from "./storage";
+import { setupAuth, isAuthenticated } from "./replitAuth";
+import { insertBankAccountSchema, insertSpendingLimitSchema, insertBillSchema } from "@shared/schema";
+import { z } from "zod";
+
+export async function registerRoutes(app: Express): Promise<Server> {
+  // Auth middleware
+  await setupAuth(app);
+
+  // Auth routes
+  app.get('/api/auth/user', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      res.json(user);
+    } catch (error) {
+      console.error("Error fetching user:", error);
+      res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  // User profile routes
+  app.patch('/api/user/profile', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const updateData = req.body;
+      
+      const user = await storage.upsertUser({
+        id: userId,
+        ...updateData,
+      });
+      
+      res.json(user);
+    } catch (error) {
+      console.error("Error updating profile:", error);
+      res.status(500).json({ message: "Failed to update profile" });
+    }
+  });
+
+  // Bank accounts routes
+  app.get('/api/bank-accounts', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const accounts = await storage.getBankAccounts(userId);
+      res.json(accounts);
+    } catch (error) {
+      console.error("Error fetching bank accounts:", error);
+      res.status(500).json({ message: "Failed to fetch bank accounts" });
+    }
+  });
+
+  app.post('/api/bank-accounts', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const accountData = insertBankAccountSchema.parse({
+        ...req.body,
+        userId,
+      });
+      
+      const account = await storage.createBankAccount(accountData);
+      res.json(account);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid account data", errors: error.errors });
+      }
+      console.error("Error creating bank account:", error);
+      res.status(500).json({ message: "Failed to create bank account" });
+    }
+  });
+
+  app.patch('/api/bank-accounts/:id/primary', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const accountId = req.params.id;
+      
+      await storage.setPrimaryAccount(userId, accountId);
+      res.json({ message: "Primary account updated" });
+    } catch (error) {
+      console.error("Error setting primary account:", error);
+      res.status(500).json({ message: "Failed to set primary account" });
+    }
+  });
+
+  app.delete('/api/bank-accounts/:id', isAuthenticated, async (req: any, res) => {
+    try {
+      const accountId = req.params.id;
+      await storage.deleteBankAccount(accountId);
+      res.json({ message: "Account deleted" });
+    } catch (error) {
+      console.error("Error deleting bank account:", error);
+      res.status(500).json({ message: "Failed to delete bank account" });
+    }
+  });
+
+  // Transactions routes
+  app.get('/api/transactions', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 20;
+      const transactions = await storage.getTransactions(userId, limit);
+      res.json(transactions);
+    } catch (error) {
+      console.error("Error fetching transactions:", error);
+      res.status(500).json({ message: "Failed to fetch transactions" });
+    }
+  });
+
+  app.get('/api/transactions/account/:accountId', isAuthenticated, async (req: any, res) => {
+    try {
+      const accountId = req.params.accountId;
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 20;
+      const transactions = await storage.getTransactionsByAccount(accountId, limit);
+      res.json(transactions);
+    } catch (error) {
+      console.error("Error fetching account transactions:", error);
+      res.status(500).json({ message: "Failed to fetch account transactions" });
+    }
+  });
+
+  // Dashboard analytics routes
+  app.get('/api/dashboard/summary', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const currentDate = new Date();
+      const month = currentDate.getMonth() + 1;
+      const year = currentDate.getFullYear();
+
+      const [
+        totalBalance,
+        monthlyIncome,
+        monthlySpending,
+        spendingLimit,
+        accounts,
+        recentTransactions,
+        alerts
+      ] = await Promise.all([
+        storage.getTotalBalance(userId),
+        storage.getMonthlyIncome(userId, month, year),
+        storage.getMonthlySpending(userId, month, year),
+        storage.getSpendingLimit(userId, month, year),
+        storage.getBankAccounts(userId),
+        storage.getTransactions(userId, 5),
+        storage.getAlerts(userId, 5)
+      ]);
+
+      const totalSpent = monthlySpending.reduce((sum, cat) => sum + parseFloat(cat.total), 0);
+      const savingsRate = parseFloat(monthlyIncome) > 0 
+        ? ((parseFloat(monthlyIncome) - totalSpent) / parseFloat(monthlyIncome) * 100).toFixed(1)
+        : "0.0";
+
+      res.json({
+        totalBalance,
+        monthlyIncome,
+        monthlyExpenses: totalSpent.toString(),
+        savingsRate: `${savingsRate}%`,
+        spendingLimit: spendingLimit?.limitAmount || "0",
+        currentSpent: spendingLimit?.currentSpent || "0",
+        accounts,
+        recentTransactions,
+        alerts,
+        monthlySpending
+      });
+    } catch (error) {
+      console.error("Error fetching dashboard summary:", error);
+      res.status(500).json({ message: "Failed to fetch dashboard summary" });
+    }
+  });
+
+  // Spending limits routes
+  app.get('/api/spending-limit', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const currentDate = new Date();
+      const month = currentDate.getMonth() + 1;
+      const year = currentDate.getFullYear();
+      
+      const limit = await storage.getSpendingLimit(userId, month, year);
+      res.json(limit);
+    } catch (error) {
+      console.error("Error fetching spending limit:", error);
+      res.status(500).json({ message: "Failed to fetch spending limit" });
+    }
+  });
+
+  app.post('/api/spending-limit', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const currentDate = new Date();
+      const month = currentDate.getMonth() + 1;
+      const year = currentDate.getFullYear();
+      
+      const limitData = insertSpendingLimitSchema.parse({
+        ...req.body,
+        userId,
+        month,
+        year,
+      });
+      
+      const limit = await storage.upsertSpendingLimit(limitData);
+      res.json(limit);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid limit data", errors: error.errors });
+      }
+      console.error("Error setting spending limit:", error);
+      res.status(500).json({ message: "Failed to set spending limit" });
+    }
+  });
+
+  // Bills routes
+  app.get('/api/bills', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const bills = await storage.getBills(userId);
+      res.json(bills);
+    } catch (error) {
+      console.error("Error fetching bills:", error);
+      res.status(500).json({ message: "Failed to fetch bills" });
+    }
+  });
+
+  app.post('/api/bills', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const billData = insertBillSchema.parse({
+        ...req.body,
+        userId,
+      });
+      
+      const bill = await storage.createBill(billData);
+      res.json(bill);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid bill data", errors: error.errors });
+      }
+      console.error("Error creating bill:", error);
+      res.status(500).json({ message: "Failed to create bill" });
+    }
+  });
+
+  // Alerts routes
+  app.get('/api/alerts', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const alerts = await storage.getAlerts(userId);
+      res.json(alerts);
+    } catch (error) {
+      console.error("Error fetching alerts:", error);
+      res.status(500).json({ message: "Failed to fetch alerts" });
+    }
+  });
+
+  app.patch('/api/alerts/:id/read', isAuthenticated, async (req: any, res) => {
+    try {
+      const alertId = req.params.id;
+      await storage.markAlertAsRead(alertId);
+      res.json({ message: "Alert marked as read" });
+    } catch (error) {
+      console.error("Error marking alert as read:", error);
+      res.status(500).json({ message: "Failed to mark alert as read" });
+    }
+  });
+
+  const httpServer = createServer(app);
+  return httpServer;
+}
