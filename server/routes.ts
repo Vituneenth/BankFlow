@@ -29,7 +29,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Validate and transform the request data
       const validatedData = updateProfileSchema.parse(req.body);
       
-      // Convert dateOfBirth string to Date object if provided
+      // Convert dateOfBirth ISO string to Date object if provided
       const updateData = {
         ...validatedData,
         dateOfBirth: validatedData.dateOfBirth ? new Date(validatedData.dateOfBirth) : undefined,

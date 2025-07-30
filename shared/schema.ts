@@ -196,13 +196,13 @@ export const upsertUserSchema = createInsertSchema(users).pick({
   profileImageUrl: true,
 });
 
-export const updateProfileSchema = createInsertSchema(users).pick({
-  firstName: true,
-  lastName: true,
-  dateOfBirth: true,
-  gender: true,
-  city: true,
-  maritalStatus: true,
+export const updateProfileSchema = z.object({
+  firstName: z.string().min(1, "First name is required"),
+  lastName: z.string().min(1, "Last name is required"),
+  dateOfBirth: z.string().datetime("Invalid date format"),
+  gender: z.string().min(1, "Gender is required"),
+  city: z.string().min(1, "City is required"),
+  maritalStatus: z.string().min(1, "Marital status is required"),
 });
 
 export const insertBankAccountSchema = createInsertSchema(bankAccounts).omit({

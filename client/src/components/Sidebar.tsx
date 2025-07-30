@@ -1,6 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
+import { User as UserType } from "@shared/schema";
 import { 
   University, 
   LayoutDashboard, 
@@ -31,8 +32,8 @@ export default function Sidebar({ onClose }: SidebarProps) {
   ];
 
   const getAge = () => {
-    if (!user?.dateOfBirth) return null;
-    const birthDate = new Date(user.dateOfBirth);
+    if (!(user as UserType)?.dateOfBirth) return null;
+    const birthDate = new Date((user as UserType).dateOfBirth!);
     const today = new Date();
     let age = today.getFullYear() - birthDate.getFullYear();
     const monthDiff = today.getMonth() - birthDate.getMonth();
@@ -43,10 +44,10 @@ export default function Sidebar({ onClose }: SidebarProps) {
   };
 
   const getInitials = () => {
-    if (user?.firstName && user?.lastName) {
-      return `${user.firstName.charAt(0)}${user.lastName.charAt(0)}`.toUpperCase();
+    if ((user as UserType)?.firstName && (user as UserType)?.lastName) {
+      return `${(user as UserType).firstName!.charAt(0)}${(user as UserType).lastName!.charAt(0)}`.toUpperCase();
     }
-    return user?.email?.charAt(0).toUpperCase() || "U";
+    return (user as UserType)?.email?.charAt(0).toUpperCase() || "U";
   };
 
   return (
@@ -96,9 +97,9 @@ export default function Sidebar({ onClose }: SidebarProps) {
           </div>
           <div className="ml-3">
             <p className="text-sm font-medium text-text-primary">
-              {user?.firstName && user?.lastName 
-                ? `${user.firstName} ${user.lastName}` 
-                : user?.email || "User"}
+              {(user as UserType)?.firstName && (user as UserType)?.lastName 
+                ? `${(user as UserType).firstName} ${(user as UserType).lastName}` 
+                : (user as UserType)?.email || "User"}
             </p>
             {getAge() && (
               <p className="text-xs text-text-secondary">Age: {getAge()}</p>
