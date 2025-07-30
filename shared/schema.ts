@@ -196,6 +196,15 @@ export const upsertUserSchema = createInsertSchema(users).pick({
   profileImageUrl: true,
 });
 
+export const updateProfileSchema = createInsertSchema(users).pick({
+  firstName: true,
+  lastName: true,
+  dateOfBirth: true,
+  gender: true,
+  city: true,
+  maritalStatus: true,
+});
+
 export const insertBankAccountSchema = createInsertSchema(bankAccounts).omit({
   id: true,
   createdAt: true,

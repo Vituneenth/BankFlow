@@ -17,6 +17,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { apiRequest } from "@/lib/queryClient";
+import { User } from "@shared/schema";
+import { useEffect } from "react";
+import { isUnauthorizedError } from "@/lib/authUtils";
 
 const profileSchema = z.object({
   firstName: z.string().min(1, "First name is required"),
@@ -30,19 +33,34 @@ const profileSchema = z.object({
 type ProfileForm = z.infer<typeof profileSchema>;
 
 export default function Profile() {
-  const { user } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  // Redirect to login if not authenticated
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      toast({
+        title: "Unauthorized",
+        description: "You are logged out. Logging in again...",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        window.location.href = "/api/login";
+      }, 500);
+      return;
+    }
+  }, [isAuthenticated, isLoading, toast]);
 
   const form = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
     defaultValues: {
-      firstName: user?.firstName || "",
-      lastName: user?.lastName || "",
-      dateOfBirth: user?.dateOfBirth ? new Date(user.dateOfBirth).toISOString().split('T')[0] : "",
-      gender: user?.gender || "",
-      city: user?.city || "",
-      maritalStatus: user?.maritalStatus || "",
+      firstName: (user as User)?.firstName || "",
+      lastName: (user as User)?.lastName || "",
+      dateOfBirth: (user as User)?.dateOfBirth ? new Date((user as User).dateOfBirth!).toISOString().split('T')[0] : "",
+      gender: (user as User)?.gender || "",
+      city: (user as User)?.city || "",
+      maritalStatus: (user as User)?.maritalStatus || "",
     },
   });
 
@@ -61,6 +79,17 @@ export default function Profile() {
       });
     },
     onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
       toast({
         title: "Error",
         description: error.message || "Failed to update profile",
@@ -74,8 +103,8 @@ export default function Profile() {
   };
 
   const getAge = () => {
-    if (!user?.dateOfBirth) return null;
-    const birthDate = new Date(user.dateOfBirth);
+    if (!(user as User)?.dateOfBirth) return null;
+    const birthDate = new Date((user as User).dateOfBirth!);
     const today = new Date();
     let age = today.getFullYear() - birthDate.getFullYear();
     const monthDiff = today.getMonth() - birthDate.getMonth();
@@ -251,14 +280,14 @@ export default function Profile() {
           <div className="space-y-4">
             <div>
               <label className="text-sm font-medium text-text-primary">Email</label>
-              <p className="text-text-secondary">{user?.email || "Not provided"}</p>
+              <p className="text-text-secondary">{(user as User)?.email || "Not provided"}</p>
             </div>
             
             <div>
               <label className="text-sm font-medium text-text-primary">Member Since</label>
               <p className="text-text-secondary">
-                {user?.createdAt 
-                  ? new Date(user.createdAt).toLocaleDateString('en-IN', {
+                {(user as User)?.createdAt 
+                  ? new Date((user as User).createdAt!).toLocaleDateString('en-IN', {
                       year: 'numeric',
                       month: 'long',
                       day: 'numeric'

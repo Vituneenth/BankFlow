@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
-import { insertBankAccountSchema, insertSpendingLimitSchema, insertBillSchema } from "@shared/schema";
+import { insertBankAccountSchema, insertSpendingLimitSchema, insertBillSchema, updateProfileSchema } from "@shared/schema";
 import { z } from "zod";
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -25,15 +25,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch('/api/user/profile', isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
-      const updateData = req.body;
       
-      const user = await storage.upsertUser({
-        id: userId,
-        ...updateData,
-      });
+      // Validate and transform the request data
+      const validatedData = updateProfileSchema.parse(req.body);
+      
+      // Convert dateOfBirth string to Date object if provided
+      const updateData = {
+        ...validatedData,
+        dateOfBirth: validatedData.dateOfBirth ? new Date(validatedData.dateOfBirth) : undefined,
+      };
+      
+      const user = await storage.updateUserProfile(userId, updateData);
       
       res.json(user);
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid profile data", errors: error.errors });
+      }
       console.error("Error updating profile:", error);
       res.status(500).json({ message: "Failed to update profile" });
     }
