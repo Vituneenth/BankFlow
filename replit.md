@@ -2,7 +2,7 @@
 
 ## Overview
 
-MultiBank Insight is a comprehensive personal finance management application designed specifically for Indian banking and financial management. The application allows users to manage multiple bank accounts, track spending, set budgets, monitor bills, and gain insights into their financial habits through an intuitive web interface.
+MultiBank Insight is a comprehensive personal finance management application designed specifically for Indian banking and financial management. The application allows users to manage multiple bank accounts, track spending, set budgets, monitor bills, and gain insights into their financial habits through an intuitive web interface. Now features real bank integration capabilities through India's Account Aggregator framework for automatic transaction sync.
 
 ## User Preferences
 
@@ -48,11 +48,13 @@ The application follows a monorepo structure with a clear separation between cli
 ### Database Schema
 The application uses a comprehensive schema supporting:
 - **Users**: Profile information, authentication data
-- **Bank Accounts**: Multi-bank account management with primary account designation
-- **Transactions**: Financial transaction tracking with categorization
+- **Bank Accounts**: Multi-bank account management with connection status and sync capabilities
+- **Transactions**: Financial transaction tracking with categorization and external ID support
 - **Spending Limits**: Monthly budget management with alert thresholds
 - **Bills**: Recurring bill tracking and reminders
 - **Alerts**: User notification system for various financial events
+- **Bank Sync Sessions**: Track Account Aggregator consent and sync operations
+- **Custom Banks**: Support for banks not in the standard list (cooperative banks, etc.)
 - **Sessions**: Secure session storage
 
 ## Data Flow
@@ -65,10 +67,11 @@ The application uses a comprehensive schema supporting:
 
 ### Transaction Processing
 1. User adds bank account with initial balance
-2. Transactions are manually entered or imported
-3. Spending is automatically categorized and tracked against monthly limits
-4. Alerts are generated based on spending thresholds
-5. Dashboard provides real-time financial overview
+2. Transactions can be manually entered or automatically synced from banks via Account Aggregator
+3. Bank integration pulls 2-year transaction history through secure consent-based access
+4. Spending is automatically categorized and tracked against monthly limits
+5. Alerts are generated based on spending thresholds
+6. Dashboard provides real-time financial overview with live bank data
 
 ### State Management
 - Server state managed through TanStack Query with automatic caching
@@ -83,6 +86,8 @@ The application uses a comprehensive schema supporting:
 - **Authentication**: Replit OIDC for user authentication
 - **WebSocket**: For Neon serverless database connections
 - **Charts**: Recharts for data visualization
+- **Bank Integration**: Account Aggregator APIs (Setu/Yodlee) for real bank data access
+- **Date Utilities**: date-fns for date manipulation and formatting
 
 ### UI Dependencies
 - **Component Library**: Extensive Radix UI primitives
@@ -95,6 +100,14 @@ The application uses a comprehensive schema supporting:
 - **Database Toolkit**: Drizzle Kit for migrations
 - **TypeScript**: Full type safety across the stack
 - **Development**: Hot reload and error overlay support
+
+### Banking Integration Features
+- **Account Aggregator Framework**: RBI-compliant data access through licensed providers
+- **Multi-Bank Support**: 15+ major Indian banks with AA support
+- **Custom Bank Support**: Add cooperative banks and regional banks manually
+- **Transaction Sync**: Automatic 2-year transaction history import
+- **Consent Management**: User-controlled bank data access with secure consent flow
+- **Real-time Sync**: Background transaction synchronization with error handling
 
 ## Deployment Strategy
 

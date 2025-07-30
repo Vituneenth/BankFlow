@@ -11,7 +11,8 @@ import {
   Receipt, 
   User,
   LogOut,
-  X
+  X,
+  Link as LinkIcon
 } from "lucide-react";
 
 interface SidebarProps {
@@ -25,6 +26,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
   const navigation = [
     { name: "Dashboard", href: "/", icon: LayoutDashboard },
     { name: "Bank Accounts", href: "/accounts", icon: CreditCard },
+    { name: "Bank Integration", href: "/banks", icon: LinkIcon },
     { name: "Transactions", href: "/transactions", icon: ArrowLeftRight },
     { name: "Insights", href: "/insights", icon: TrendingUp },
     { name: "Bills & Subscriptions", href: "/bills", icon: Receipt },

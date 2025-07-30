@@ -8,6 +8,7 @@ import Landing from "@/pages/landing";
 import Dashboard from "@/pages/dashboard";
 import Profile from "@/pages/profile";
 import Accounts from "@/pages/accounts";
+import Banks from "@/pages/banks";
 import Transactions from "@/pages/transactions";
 import Insights from "@/pages/insights";
 import NotFound from "@/pages/not-found";
@@ -36,6 +37,7 @@ function Router() {
           <Route path="/" component={Dashboard} />
           <Route path="/profile" component={Profile} />
           <Route path="/accounts" component={Accounts} />
+          <Route path="/banks" component={Banks} />
           <Route path="/transactions" component={Transactions} />
           <Route path="/insights" component={Insights} />
         </Layout>

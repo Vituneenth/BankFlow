@@ -51,6 +51,11 @@ export const bankAccounts = pgTable("bank_accounts", {
   balance: decimal("balance", { precision: 15, scale: 2 }).notNull().default("0.00"),
   isPrimary: boolean("is_primary").notNull().default(false),
   isActive: boolean("is_active").notNull().default(true),
+  isConnected: boolean("is_connected").notNull().default(false),
+  connectionId: varchar("connection_id"), // Account Aggregator connection ID
+  lastSyncedAt: timestamp("last_synced_at"),
+  syncEnabled: boolean("sync_enabled").notNull().default(false),
+  customBankData: jsonb("custom_bank_data"), // For storing custom bank information
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -120,10 +125,38 @@ export const bills = pgTable("bills", {
 export const alerts = pgTable("alerts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  type: varchar("type").notNull(), // limit_alert, credit_alert, bill_reminder
+  type: varchar("type").notNull(), // limit_alert, credit_alert, bill_reminder, sync_success, sync_failed
   title: varchar("title").notNull(),
   message: text("message").notNull(),
   isRead: boolean("is_read").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const bankSyncSessions = pgTable("bank_sync_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  accountId: varchar("account_id").notNull().references(() => bankAccounts.id, { onDelete: "cascade" }),
+  status: varchar("status").notNull(), // pending, in_progress, completed, failed
+  consentId: varchar("consent_id"),
+  sessionId: varchar("session_id"),
+  transactionsFetched: integer("transactions_fetched").default(0),
+  dateRange: jsonb("date_range"), // {startDate, endDate}
+  errorMessage: text("error_message"),
+  startedAt: timestamp("started_at").defaultNow(),
+  completedAt: timestamp("completed_at"),
+});
+
+export const customBanks = pgTable("custom_banks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  bankName: varchar("bank_name").notNull(),
+  bankCode: varchar("bank_code"),
+  branchCode: varchar("branch_code"),
+  branchName: varchar("branch_name"),
+  city: varchar("city"),
+  state: varchar("state"),
+  supportedServices: jsonb("supported_services"), // Available services like net banking, UPI, etc
+  isVerified: boolean("is_verified").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -181,6 +214,24 @@ export const alertsRelations = relations(alerts, ({ one }) => ({
   }),
 }));
 
+export const bankSyncSessionsRelations = relations(bankSyncSessions, ({ one }) => ({
+  user: one(users, {
+    fields: [bankSyncSessions.userId],
+    references: [users.id],
+  }),
+  account: one(bankAccounts, {
+    fields: [bankSyncSessions.accountId],
+    references: [bankAccounts.id],
+  }),
+}));
+
+export const customBanksRelations = relations(customBanks, ({ one }) => ({
+  user: one(users, {
+    fields: [customBanks.userId],
+    references: [users.id],
+  }),
+}));
+
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
@@ -233,6 +284,16 @@ export const insertAlertSchema = createInsertSchema(alerts).omit({
   createdAt: true,
 });
 
+export const insertBankSyncSessionSchema = createInsertSchema(bankSyncSessions).omit({
+  id: true,
+  startedAt: true,
+});
+
+export const insertCustomBankSchema = createInsertSchema(customBanks).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Types
 export type UpsertUser = z.infer<typeof upsertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -247,3 +308,7 @@ export type Bill = typeof bills.$inferSelect;
 export type InsertBill = z.infer<typeof insertBillSchema>;
 export type Alert = typeof alerts.$inferSelect;
 export type InsertAlert = z.infer<typeof insertAlertSchema>;
+export type BankSyncSession = typeof bankSyncSessions.$inferSelect;
+export type InsertBankSyncSession = z.infer<typeof insertBankSyncSessionSchema>;
+export type CustomBank = typeof customBanks.$inferSelect;
+export type InsertCustomBank = z.infer<typeof insertCustomBankSchema>;

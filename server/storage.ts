@@ -5,6 +5,8 @@ import {
   spendingLimits,
   bills,
   alerts,
+  bankSyncSessions,
+  customBanks,
   type User,
   type UpsertUser,
   type BankAccount,
@@ -17,6 +19,10 @@ import {
   type InsertBill,
   type Alert,
   type InsertAlert,
+  type BankSyncSession,
+  type InsertBankSyncSession,
+  type CustomBank,
+  type InsertCustomBank,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, gte, lte, sql } from "drizzle-orm";
@@ -60,6 +66,16 @@ export interface IStorage {
   getMonthlySpending(userId: string, month: number, year: number): Promise<{ category: string; total: string }[]>;
   getTotalBalance(userId: string): Promise<string>;
   getMonthlyIncome(userId: string, month: number, year: number): Promise<string>;
+  
+  // Bank sync operations
+  createBankSyncSession(session: InsertBankSyncSession): Promise<BankSyncSession>;
+  updateBankSyncSession(id: string, updates: Partial<BankSyncSession>): Promise<BankSyncSession>;
+  getBankSyncSessions(userId: string, limit?: number): Promise<BankSyncSession[]>;
+  
+  // Custom bank operations
+  createCustomBank(customBank: InsertCustomBank): Promise<CustomBank>;
+  getCustomBanks(userId: string): Promise<CustomBank[]>;
+  updateBankConnection(accountId: string, connectionData: { isConnected: boolean; connectionId?: string; lastSyncedAt?: Date }): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -342,6 +358,63 @@ export class DatabaseStorage implements IStorage {
       );
 
     return result[0]?.total || "0";
+  }
+
+  // Bank sync operations
+  async createBankSyncSession(session: InsertBankSyncSession): Promise<BankSyncSession> {
+    const [newSession] = await db
+      .insert(bankSyncSessions)
+      .values(session)
+      .returning();
+    return newSession;
+  }
+
+  async updateBankSyncSession(id: string, updates: Partial<BankSyncSession>): Promise<BankSyncSession> {
+    const [updatedSession] = await db
+      .update(bankSyncSessions)
+      .set(updates)
+      .where(eq(bankSyncSessions.id, id))
+      .returning();
+    return updatedSession;
+  }
+
+  async getBankSyncSessions(userId: string, limit = 10): Promise<BankSyncSession[]> {
+    return await db
+      .select()
+      .from(bankSyncSessions)
+      .where(eq(bankSyncSessions.userId, userId))
+      .orderBy(desc(bankSyncSessions.startedAt))
+      .limit(limit);
+  }
+
+  // Custom bank operations
+  async createCustomBank(customBank: InsertCustomBank): Promise<CustomBank> {
+    const [newBank] = await db
+      .insert(customBanks)
+      .values(customBank)
+      .returning();
+    return newBank;
+  }
+
+  async getCustomBanks(userId: string): Promise<CustomBank[]> {
+    return await db
+      .select()
+      .from(customBanks)
+      .where(eq(customBanks.userId, userId))
+      .orderBy(customBanks.bankName);
+  }
+
+  async updateBankConnection(accountId: string, connectionData: { isConnected: boolean; connectionId?: string; lastSyncedAt?: Date }): Promise<void> {
+    await db
+      .update(bankAccounts)
+      .set({
+        isConnected: connectionData.isConnected,
+        connectionId: connectionData.connectionId,
+        lastSyncedAt: connectionData.lastSyncedAt,
+        syncEnabled: connectionData.isConnected,
+        updatedAt: new Date()
+      })
+      .where(eq(bankAccounts.id, accountId));
   }
 }
 

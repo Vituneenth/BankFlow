@@ -2,8 +2,10 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
-import { insertBankAccountSchema, insertSpendingLimitSchema, insertBillSchema, updateProfileSchema } from "@shared/schema";
+import { insertBankAccountSchema, insertSpendingLimitSchema, insertBillSchema, updateProfileSchema, insertCustomBankSchema } from "@shared/schema";
 import { z } from "zod";
+import { bankIntegrationService } from "./bankIntegration";
+import { subYears } from "date-fns";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Auth middleware
@@ -268,6 +270,241 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error marking alert as read:", error);
       res.status(500).json({ message: "Failed to mark alert as read" });
+    }
+  });
+
+  // Bank integration routes
+  app.get('/api/banks/supported', async (req, res) => {
+    try {
+      const banks = bankIntegrationService.getBankList();
+      res.json(banks);
+    } catch (error) {
+      console.error("Error fetching supported banks:", error);
+      res.status(500).json({ message: "Failed to fetch supported banks" });
+    }
+  });
+
+  app.post('/api/banks/validate', async (req, res) => {
+    try {
+      const { ifscCode, accountNumber } = req.body;
+      
+      if (!ifscCode || !accountNumber) {
+        return res.status(400).json({ message: "IFSC code and account number are required" });
+      }
+
+      const validation = await bankIntegrationService.validateBankDetails(ifscCode, accountNumber);
+      res.json(validation);
+    } catch (error) {
+      console.error("Error validating bank details:", error);
+      res.status(500).json({ message: "Failed to validate bank details" });
+    }
+  });
+
+  app.post('/api/banks/connect', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { accountId, bankCode, accountNumber, ifscCode, mobileNumber } = req.body;
+
+      if (!accountId || !bankCode || !accountNumber || !ifscCode || !mobileNumber) {
+        return res.status(400).json({ message: "All bank connection details are required" });
+      }
+
+      // Create sync session
+      const syncSession = await storage.createBankSyncSession({
+        userId,
+        accountId,
+        bankCode,
+        status: 'pending',
+        startedAt: new Date()
+      });
+
+      try {
+        // Initiate consent with Account Aggregator
+        const consentResult = await bankIntegrationService.initiateConsent({
+          accountId,
+          bankCode,
+          accountNumber,
+          ifscCode,
+          mobileNumber
+        });
+
+        // Update session with consent details
+        await storage.updateBankSyncSession(syncSession.id, {
+          consentId: consentResult.consentId,
+          status: 'consent_pending'
+        });
+
+        res.json({
+          sessionId: syncSession.id,
+          consentUrl: consentResult.consentUrl,
+          message: "Please complete the bank consent process"
+        });
+      } catch (error) {
+        // Update session as failed
+        await storage.updateBankSyncSession(syncSession.id, {
+          status: 'failed',
+          errorMessage: error instanceof Error ? error.message : 'Unknown error',
+          completedAt: new Date()
+        });
+
+        if (error instanceof Error && error.message.includes('credentials not configured')) {
+          return res.status(400).json({ 
+            message: "Bank integration requires API credentials. Please contact support.",
+            requiresApiKey: true
+          });
+        }
+
+        throw error;
+      }
+    } catch (error) {
+      console.error("Error initiating bank connection:", error);
+      res.status(500).json({ message: "Failed to initiate bank connection" });
+    }
+  });
+
+  app.post('/api/banks/sync/:sessionId', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { sessionId } = req.params;
+
+      // Get sync session
+      const sessions = await storage.getBankSyncSessions(userId, 100);
+      const session = sessions.find(s => s.id === sessionId);
+
+      if (!session) {
+        return res.status(404).json({ message: "Sync session not found" });
+      }
+
+      if (!session.consentId) {
+        return res.status(400).json({ message: "No consent ID found for this session" });
+      }
+
+      // Check consent status
+      const consentStatus = await bankIntegrationService.checkConsentStatus(session.consentId);
+      
+      if (!consentStatus.isApproved) {
+        await storage.updateBankSyncSession(sessionId, {
+          status: 'consent_denied',
+          errorMessage: 'User consent not approved',
+          completedAt: new Date()
+        });
+        return res.status(400).json({ message: "Bank consent not approved. Please try connecting again." });
+      }
+
+      // Update session status
+      await storage.updateBankSyncSession(sessionId, {
+        status: 'syncing'
+      });
+
+      // Fetch transactions for the last 2 years
+      const endDate = new Date();
+      const startDate = subYears(endDate, 2);
+
+      const transactions = await bankIntegrationService.fetchTransactions({
+        accountId: session.accountId,
+        dateRange: { startDate, endDate }
+      }, session.consentId);
+
+      // Save transactions to database
+      let syncedCount = 0;
+      for (const txn of transactions) {
+        try {
+          await storage.createTransaction({
+            userId,
+            accountId: session.accountId,
+            amount: txn.amount.toString(),
+            type: txn.type,
+            description: txn.description,
+            category: txn.category,
+            transactionDate: txn.date,
+            externalId: txn.id
+          });
+          syncedCount++;
+        } catch (error) {
+          // Skip duplicate transactions
+          if (error instanceof Error && error.message.includes('duplicate')) {
+            continue;
+          }
+          console.error("Error saving transaction:", error);
+        }
+      }
+
+      // Update bank account connection status
+      await storage.updateBankConnection(session.accountId, {
+        isConnected: true,
+        connectionId: session.consentId,
+        lastSyncedAt: new Date()
+      });
+
+      // Complete sync session
+      await storage.updateBankSyncSession(sessionId, {
+        status: 'completed',
+        syncedTransactions: syncedCount,
+        completedAt: new Date()
+      });
+
+      res.json({
+        message: `Successfully synced ${syncedCount} transactions`,
+        syncedTransactions: syncedCount
+      });
+
+    } catch (error) {
+      console.error("Error syncing transactions:", error);
+      
+      // Update session as failed
+      try {
+        await storage.updateBankSyncSession(req.params.sessionId, {
+          status: 'failed',
+          errorMessage: error instanceof Error ? error.message : 'Unknown error',
+          completedAt: new Date()
+        });
+      } catch (updateError) {
+        console.error("Error updating failed session:", updateError);
+      }
+
+      res.status(500).json({ message: "Failed to sync transactions" });
+    }
+  });
+
+  app.get('/api/banks/sync-sessions', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const sessions = await storage.getBankSyncSessions(userId, 20);
+      res.json(sessions);
+    } catch (error) {
+      console.error("Error fetching sync sessions:", error);
+      res.status(500).json({ message: "Failed to fetch sync sessions" });
+    }
+  });
+
+  // Custom banks routes
+  app.get('/api/banks/custom', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const customBanks = await storage.getCustomBanks(userId);
+      res.json(customBanks);
+    } catch (error) {
+      console.error("Error fetching custom banks:", error);
+      res.status(500).json({ message: "Failed to fetch custom banks" });
+    }
+  });
+
+  app.post('/api/banks/custom', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const customBankData = insertCustomBankSchema.parse({
+        ...req.body,
+        userId,
+      });
+      
+      const customBank = await storage.createCustomBank(customBankData);
+      res.json(customBank);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid custom bank data", errors: error.errors });
+      }
+      console.error("Error creating custom bank:", error);
+      res.status(500).json({ message: "Failed to create custom bank" });
     }
   });
 
